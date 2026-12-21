@@ -1,3 +1,4 @@
+import type { ConnectorId } from "@taiwan-fin-hub/core";
 import {
   CtbcConnectionError,
   EInvoiceProtocolUnavailableError,
@@ -46,6 +47,7 @@ import {
   TDCC_SCOPE_INVESTMENTS,
   TDCC_SCOPE_TRADES,
   withManualSyncLock,
+  startManualSyncJob,
   type SyncOutcome,
 } from "./service";
 import { prepareConnectorChallenge, runConnectorSync } from "./registry";
@@ -192,12 +194,7 @@ function registerSyncRoutes(api: Hono<AppBindings>) {
   );
 
   api.post("/connectors/esun/sync", async (c) => {
-    return syncRouteResponse(
-      c,
-      withManualSyncLock(c.env, "esun", SYNC_SCOPE_ALL, () =>
-        runConnectorSync(c.env, "esun", "manual"),
-      ),
-    );
+    return bankSyncResponse(c, "esun");
   });
 
   api.post(
@@ -225,21 +222,11 @@ function registerSyncRoutes(api: Hono<AppBindings>) {
   );
 
   api.post("/connectors/ctbc/sync", async (c) => {
-    return syncRouteResponse(
-      c,
-      withManualSyncLock(c.env, "ctbc", SYNC_SCOPE_ALL, () =>
-        runConnectorSync(c.env, "ctbc", "manual"),
-      ),
-    );
+    return bankSyncResponse(c, "ctbc");
   });
 
   api.post("/connectors/skbank/sync", async (c) => {
-    return syncRouteResponse(
-      c,
-      withManualSyncLock(c.env, "skbank", SYNC_SCOPE_ALL, () =>
-        runConnectorSync(c.env, "skbank", "manual"),
-      ),
-    );
+    return bankSyncResponse(c, "skbank");
   });
 
   api.post("/connectors/sinopac/captcha", async (c) => {
@@ -274,18 +261,7 @@ function registerSyncRoutes(api: Hono<AppBindings>) {
     ),
     async (c) => {
       const overrides = c.req.valid("json");
-      return syncRouteResponse(
-        c,
-        withManualSyncLock(c.env, "sinopac", SYNC_SCOPE_ALL, () =>
-          runConnectorSync(
-            c.env,
-            "sinopac",
-            "manual",
-            SYNC_SCOPE_ALL,
-            overrides,
-          ),
-        ),
-      );
+      return bankSyncResponse(c, "sinopac", overrides);
     },
   );
 
@@ -325,18 +301,7 @@ function registerSyncRoutes(api: Hono<AppBindings>) {
     ),
     async (c) => {
       const overrides = c.req.valid("json");
-      return syncRouteResponse(
-        c,
-        withManualSyncLock(c.env, "taishin", SYNC_SCOPE_ALL, () =>
-          runConnectorSync(
-            c.env,
-            "taishin",
-            "manual",
-            SYNC_SCOPE_ALL,
-            overrides,
-          ),
-        ),
-      );
+      return bankSyncResponse(c, "taishin", overrides);
     },
   );
 
@@ -378,12 +343,7 @@ function registerSyncRoutes(api: Hono<AppBindings>) {
     ),
     async (c) => {
       const overrides = c.req.valid("json");
-      return syncRouteResponse(
-        c,
-        withManualSyncLock(c.env, "hncb", SYNC_SCOPE_ALL, () =>
-          runConnectorSync(c.env, "hncb", "manual", SYNC_SCOPE_ALL, overrides),
-        ),
-      );
+      return bankSyncResponse(c, "hncb", overrides);
     },
   );
 
@@ -420,12 +380,7 @@ function registerSyncRoutes(api: Hono<AppBindings>) {
     ),
     async (c) => {
       const overrides = c.req.valid("json");
-      return syncRouteResponse(
-        c,
-        withManualSyncLock(c.env, "obank", SYNC_SCOPE_ALL, () =>
-          runConnectorSync(c.env, "obank", "manual", SYNC_SCOPE_ALL, overrides),
-        ),
-      );
+      return bankSyncResponse(c, "obank", overrides);
     },
   );
 
@@ -475,20 +430,50 @@ function registerSyncRoutes(api: Hono<AppBindings>) {
     ),
     async (c) => {
       const overrides = c.req.valid("json");
-      return syncRouteResponse(
-        c,
-        withManualSyncLock(c.env, "firstbank", SYNC_SCOPE_ALL, () =>
-          runConnectorSync(
-            c.env,
-            "firstbank",
-            "manual",
-            SYNC_SCOPE_ALL,
-            overrides,
-          ),
-        ),
-      );
+      return bankSyncResponse(c, "firstbank", overrides);
     },
   );
+}
+
+async function bankSyncResponse(
+  c: Context<AppBindings>,
+  connectorId: ConnectorId,
+  overrides: Record<string, unknown> = {},
+) {
+  const task = () =>
+    runConnectorSync(c.env, connectorId, "manual", SYNC_SCOPE_ALL, overrides);
+  // Captcha and OTP clients need the immediate response. Only opt-in local
+  // callers can rely on the long-lived local workerd process.
+  if (
+    c.env.DEPLOYMENT_MODE !== "local-primary" ||
+    c.req.query("background") !== "1" ||
+    Object.keys(overrides).length
+  ) {
+    return syncRouteResponse(
+      c,
+      withManualSyncLock(c.env, connectorId, SYNC_SCOPE_ALL, task),
+    );
+  }
+  try {
+    const ctx = c.executionCtx;
+    const { runId, startedAt, completion } = await startManualSyncJob(
+      c.env,
+      connectorId,
+      SYNC_SCOPE_ALL,
+      task,
+    );
+    ctx.waitUntil(
+      completion.catch(() => {
+        console.error("[sync] background job failed", connectorId, runId);
+      }),
+    );
+    return c.json(
+      { accepted: true, connectorId, scope: SYNC_SCOPE_ALL, runId, startedAt },
+      202,
+    );
+  } catch (error) {
+    return syncRouteResponse(c, Promise.reject(error));
+  }
 }
 
 async function queuedTdccSyncResponse(

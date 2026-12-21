@@ -23,6 +23,7 @@
   import Select from "@/shared/ui/Select.svelte";
   import TimePicker from "@/shared/ui/TimePicker.svelte";
   import type { ApiClient } from "@/shared/api/client";
+  import { syncBank } from "@/data/connectors/manual-sync";
   import { ApiRequestError } from "@/shared/api/client";
   import { queryKeys } from "@/shared/api/query-keys";
   import {
@@ -267,7 +268,15 @@
       const runSync = () =>
         connectorId === "einvoice" || connectorId === "tdcc"
           ? api.post<QueuedSyncResponse>(path, {})
-          : api.post(path);
+          : connectorId === "cathaybk"
+            ? api.post(path)
+            : syncBank(api, qc, connectorId, path, () => {
+                if (!destroyed)
+                  syncNotice = {
+                    tone: "info",
+                    message: "已在背景同步，可切換到其他頁面。",
+                  };
+              });
       try {
         return await runSync();
       } catch (errorValue) {

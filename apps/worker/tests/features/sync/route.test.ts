@@ -85,6 +85,7 @@ vi.mock("../../../src/features/sync/service", () => ({
   TDCC_SCOPE_BANK: "bank",
   TDCC_SCOPE_INVESTMENTS: "investments",
   TDCC_SCOPE_TRADES: "trades",
+  startManualSyncJob: vi.fn(),
   withManualSyncLock: async (
     _env: Env,
     _connectorId: string,
@@ -93,6 +94,10 @@ vi.mock("../../../src/features/sync/service", () => ({
   ) => task(),
 }));
 
+import {
+  startManualSyncJob,
+  SyncAlreadyRunningError,
+} from "../../../src/features/sync/service";
 import { syncRoutes } from "../../../src/features/sync/route";
 
 const env = {} as Env;
@@ -803,5 +808,63 @@ describe("First Bank web sync routes", () => {
     await expect(response.json()).resolves.toMatchObject({
       error: { code: "FIRSTBANK_BROWSER_BUSY" },
     });
+  });
+});
+
+describe("local background manual sync", () => {
+  const local = { DEPLOYMENT_MODE: "local-primary" } as Env;
+  const waitUntil = vi.fn();
+  const context = {
+    waitUntil,
+    passThroughOnException: vi.fn(),
+    props: {},
+  } as unknown as ExecutionContext;
+  const path = "/connectors/taishin/sync?background=1";
+  const post = (body: object) => ({
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  it("returns a receipt without waiting for completion", async () => {
+    const completion = new Promise<never>(() => {});
+    vi.mocked(startManualSyncJob).mockResolvedValueOnce({
+      runId: "00000000-0000-4000-9000-000000000001",
+      startedAt: "2026-01-01T00:00:00Z",
+      completion,
+    });
+    const response = await syncRoutes.request(path, post({}), local, context);
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({
+      accepted: true,
+      runId: "00000000-0000-4000-9000-000000000001",
+      connectorId: "taishin",
+    });
+    expect(waitUntil).toHaveBeenCalledOnce();
+  });
+  it("rejects concurrent jobs before acknowledging", async () => {
+    vi.mocked(startManualSyncJob).mockRejectedValueOnce(
+      new SyncAlreadyRunningError("taishin"),
+    );
+    expect(
+      (await syncRoutes.request(path, post({}), local, context)).status,
+    ).toBe(409);
+    expect(waitUntil).not.toHaveBeenCalled();
+  });
+  it("keeps captcha submissions and cloud requests synchronous", async () => {
+    mocks.syncTaishin.mockResolvedValue({ success: true });
+    expect(
+      (
+        await syncRoutes.request(
+          path,
+          post({ captcha: "1234" }),
+          local,
+          context,
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (await syncRoutes.request(path, post({}), env, context)).status,
+    ).toBe(200);
+    expect(startManualSyncJob).not.toHaveBeenCalled();
   });
 });

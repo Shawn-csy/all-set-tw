@@ -2048,6 +2048,16 @@ export async function withManualSyncLock(
   scope: SyncScope,
   task: () => Promise<SyncOutcome>,
 ) {
+  const job = await startManualSyncJob(env, connectorId, scope, task);
+  return job.completion;
+}
+
+export async function startManualSyncJob(
+  env: Env,
+  connectorId: ConnectorId,
+  scope: SyncScope,
+  task: () => Promise<SyncOutcome>,
+) {
   const runId = crypto.randomUUID();
   const lockRowId = canonicalSyncLockRowId(connectorId);
   const locked = await acquireSyncJobLock(env.DB, {
@@ -2062,45 +2072,49 @@ export async function withManualSyncLock(
     throw new SyncAlreadyRunningError(connectorId);
   }
 
-  const stopHeartbeat = startSyncLockHeartbeat(env.DB, lockRowId, runId);
-  let recoveryBatchId: string | null = null;
-  try {
-    recoveryBatchId =
-      connectorId !== "tdcc" || scope === SYNC_SCOPE_ALL
-        ? await findLatestRecoverableScheduledBatchId(env.DB, connectorId)
-        : null;
-    await beginActivityRun(env.DB, runId, recoveryBatchId, connectorId);
-    const outcome = await task();
-    await markManualSyncSuccess(env.DB, connectorId, scope);
-    if (connectorId !== "tdcc" || scope === SYNC_SCOPE_ALL) {
-      await recoverLatestScheduledSyncSource(env.DB, {
-        connectorId,
-        newRecords: outcome.newRecords,
-        batchId: recoveryBatchId,
-        runId,
-      }).catch((error) => {
-        // A report repair must never turn an otherwise successful manual sync
-        // into a failed sync response.
-        console.error(
-          "[sync] failed to recover latest scheduled report",
-          sanitizeErrorForLog(error),
-        );
+  const startedAt = new Date().toISOString();
+  const completion = (async () => {
+    const stopHeartbeat = startSyncLockHeartbeat(env.DB, lockRowId, runId);
+    let recoveryBatchId: string | null = null;
+    try {
+      recoveryBatchId =
+        connectorId !== "tdcc" || scope === SYNC_SCOPE_ALL
+          ? await findLatestRecoverableScheduledBatchId(env.DB, connectorId)
+          : null;
+      await beginActivityRun(env.DB, runId, recoveryBatchId, connectorId);
+      const outcome = await task();
+      await markManualSyncSuccess(env.DB, connectorId, scope);
+      if (connectorId !== "tdcc" || scope === SYNC_SCOPE_ALL) {
+        await recoverLatestScheduledSyncSource(env.DB, {
+          connectorId,
+          newRecords: outcome.newRecords,
+          batchId: recoveryBatchId,
+          runId,
+        }).catch((error) => {
+          // A report repair must never turn an otherwise successful manual sync
+          // into a failed sync response.
+          console.error(
+            "[sync] failed to recover latest scheduled report",
+            sanitizeErrorForLog(error),
+          );
+        });
+      }
+      return outcome;
+    } catch (error) {
+      const status: SyncStatus = isUserActionError(error)
+        ? "needs_user_action"
+        : "failed";
+      await markManualSyncFailure(env.DB, connectorId, scope, {
+        status,
+        errorMessage: safeErrorMessage(error),
       });
+      throw error;
+    } finally {
+      stopHeartbeat();
+      await releaseSyncJobLock(env.DB, lockRowId, runId);
     }
-    return outcome;
-  } catch (error) {
-    const status: SyncStatus = isUserActionError(error)
-      ? "needs_user_action"
-      : "failed";
-    await markManualSyncFailure(env.DB, connectorId, scope, {
-      status,
-      errorMessage: safeErrorMessage(error),
-    });
-    throw error;
-  } finally {
-    stopHeartbeat();
-    await releaseSyncJobLock(env.DB, lockRowId, runId);
-  }
+  })();
+  return { runId, startedAt, completion };
 }
 
 export function startSyncLockHeartbeat(
