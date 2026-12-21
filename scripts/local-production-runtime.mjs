@@ -1,4 +1,5 @@
 import { readFile, rm, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import path from "node:path";
@@ -154,25 +155,45 @@ const scheduleTimer = setInterval(() => {
 }, cronMinutes * 60_000);
 
 let stopping = false;
+let snapshotTimer;
+function takeSnapshot() {
+  if (stopping) return;
+  execFile(
+    process.execPath,
+    [path.join(projectRoot, "scripts/snapshot-d1.mjs")],
+    { timeout: 180000 },
+    (error, stdout) => {
+      if (error)
+        console.error(
+          "[snapshot] Failed, retrying in five minutes",
+          error.message,
+        );
+      else console.log(stdout.trim());
+      if (!stopping)
+        snapshotTimer = setTimeout(takeSnapshot, error ? 300000 : 3600000);
+    },
+  );
+}
+if (process.env.FINANCE_SNAPSHOT_DIR)
+  snapshotTimer = setTimeout(takeSnapshot, 5000);
 let pressureSamples = 0;
 let consecutiveFailures = 0;
 let watchdogTimer;
 const readinessFile = process.env.WORKER_READINESS_FILE;
-const memoryLimit = await readCgroupFile("memory.max");
 
 async function checkRuntime() {
   if (stopping) return;
-  const [usage, stats] =
-    memoryLimit > 0
-      ? await Promise.all([
-          readCgroupFile("memory.current"),
-          readCgroupFile("memory.stat"),
-        ])
-      : [];
+  const [memoryLimit, usage, stats] = await Promise.all([
+    readCgroupFile("memory.max"),
+    readCgroupFile("memory.current"),
+    readCgroupFile("memory.stat"),
+  ]);
   const inactiveFile = Number(stats?.match(/^inactive_file (\d+)$/m)?.[1]);
   const workingSet = Number(usage) - inactiveFile;
   pressureSamples =
-    workingSet >= Number(memoryLimit) * 0.75 ? pressureSamples + 1 : 0;
+    Number(memoryLimit) > 0 && workingSet >= Number(memoryLimit) * 0.75
+      ? pressureSamples + 1
+      : 0;
   if (pressureSamples >= 3) {
     const mib = Math.round(workingSet / 1024 ** 2);
     return stop(`memory pressure (${mib} MiB, 75% of the container limit)`, 1);
@@ -217,6 +238,7 @@ async function stop(reason, exitCode = 0) {
   stopping = true;
   clearInterval(scheduleTimer);
   clearTimeout(watchdogTimer);
+  clearTimeout(snapshotTimer);
   console.log(`[runtime] shutting down: ${reason}`);
   const deadline = setTimeout(() => {
     console.error("[runtime] shutdown timed out");

@@ -1,6 +1,6 @@
 # 地端優先與雲端備份
 
-`local-first-backup` 是與線上部署不同的部署模式：地端 Worker 與地端 D1 是日常使用的主環境，雲端 D1 只保存備份，不負責銀行、電子發票或其他連接器同步。
+`local-first-backup` 是與線上部署不同的部署模式：地端 Worker 與地端 D1 是日常使用的主環境，正式 stack 預設只使用本機 D1，每小時在本機備份。本文件的雲端 D1 備份是選用功能，只有手動執行時才會上傳；雲端不負責銀行、電子發票或其他連接器同步。
 
 ## 架構
 
@@ -10,7 +10,7 @@
 地端 Worker（local-primary）
   ↓
 地端 D1（唯一可寫入來源）
-  ↓ 定期完整快照
+  ↓ 選用：手動完整快照
 雲端 D1（cloud-backup）
 ```
 
@@ -37,7 +37,7 @@ npm run restore:local -- --confirm
 
 這會以雲端 D1 快照覆蓋地端 D1；若地端已有尚未備份的資料，請不要執行此指令。
 
-若目標是本機正式 stack，請使用 `LOCAL_PRODUCTION_RESTORE=true` 的 production restore 流程，讓 `finance` 與備份 sidecar 先停止，避免還原期間同時讀寫 D1。
+若目標是本機正式 stack，請使用 `LOCAL_PRODUCTION_RESTORE=true` 的 production restore 流程，讓 `finance` 先停止，避免還原期間同時讀寫 D1。
 
 啟動地端 Worker：
 
@@ -76,19 +76,15 @@ npm run dev
 npm run backup:local -- --confirm
 ```
 
-備份工具會先從本地 D1 匯出資料，再清除雲端備份 D1 的應用資料表並匯入快照；`d1_migrations` 等 Wrangler metadata 不會被刪除。完整快照包含加密後的連接器設定，因此仍應保護 Cloudflare 帳號、D1 與本地檔案權限。
+備份工具使用 Node 22 內建 SQLite，從本地 D1 的唯讀交易逐筆匯出一致性快照，避免透過 workerd 匯出整份資料造成記憶體峰值；再清除雲端備份 D1 的應用資料表並匯入快照；`d1_migrations` 等 Wrangler metadata 不會被刪除。完整快照包含加密後的連接器設定，因此仍應保護 Cloudflare 帳號、D1 與本地檔案權限。
 
-若要定期備份：
-
-```bash
-LOCAL_BACKUP_INTERVAL_MINUTES=30 npm run backup:watch
-```
+正式 Compose 與部署腳本不會啟動 `backup:watch`，也不會執行任何雲端備份。停用備份時，不需要提供備份用的 `CLOUDFLARE_API_TOKEN`。
 
 備份工具需要 Wrangler 已登入，並使用被忽略的 `wrangler.private.toml`。它不會把 SQL 快照留在 repository；暫存檔在執行完畢後刪除。
 
 ## 成本與取捨
 
-日常頁面讀取與同步讀寫都發生在本地 D1，不會產生 Cloudflare D1 的雲端讀寫量。雲端成本主要來自備份上傳；完整快照會把所有資料重新寫入雲端，因此不應設定過短的備份間隔。
+日常頁面讀取與同步讀寫都發生在本地 D1，不會產生 Cloudflare D1 的雲端讀寫量。雲端成本主要來自備份上傳；完整快照會把所有資料重新寫入雲端，因此不可將手動完整快照工具當成每 30 分鐘的排程；即使資料沒有變動，清除與重寫仍會計入 D1 寫入列數。
 
 目前這個模式先採用容易驗證與還原的完整快照。若資料量或備份頻率增加，下一步應改成以變更序號／增量檔案備份，避免每次清空並重寫整個雲端 D1。
 

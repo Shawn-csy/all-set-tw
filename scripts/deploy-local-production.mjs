@@ -5,6 +5,7 @@ import {
   copyFile,
   mkdir,
   readFile,
+  readdir,
   stat,
   writeFile,
 } from "node:fs/promises";
@@ -101,6 +102,7 @@ await writeFile(
   { encoding: "utf8", mode: 0o600 },
 );
 await chmod(productionEnv, 0o600);
+const deployStarted = Date.now();
 console.log(`Deploying local production from ${productionRoot}...`);
 await run(
   "docker",
@@ -125,6 +127,19 @@ await waitForHealthy("finance");
 await run("node", [
   path.join(projectRoot, "scripts/check-local-production-runtime.mjs"),
 ]);
+const backups = path.join(productionRoot, "backups");
+for (let attempt = 0; ; attempt++) {
+  if (
+    (await readdir(backups)).some(
+      (name) =>
+        Number(name.match(/^finance-(\d{13})\.sqlite$/)?.[1]) >= deployStarted,
+    )
+  )
+    break;
+  if (attempt >= 90)
+    throw new Error("New release has not produced a verified local backup");
+  await delay(2000);
+}
 await writeFile(
   releaseMetadataPath,
   `${JSON.stringify(
@@ -153,6 +168,10 @@ console.log(
 );
 
 async function prepareProductionRoot() {
+  await mkdir(path.join(productionRoot, "backups"), {
+    recursive: true,
+    mode: 0o700,
+  });
   await mkdir(path.join(productionRoot, "state"), {
     recursive: true,
     mode: 0o700,

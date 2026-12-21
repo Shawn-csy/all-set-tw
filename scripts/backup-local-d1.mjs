@@ -1,5 +1,14 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createReadStream, createWriteStream } from "node:fs";
+import { pipeline } from "node:stream/promises";
+import {
+  appendFile,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -64,8 +73,6 @@ export function buildBackupClearSql() {
     "PRAGMA foreign_keys = OFF;",
     "PRAGMA defer_foreign_keys = ON;",
     ...BACKUP_TABLES.map((table) => `DELETE FROM \"${table}\";`),
-    "PRAGMA defer_foreign_keys = OFF;",
-    "PRAGMA foreign_keys = ON;",
   ].join("\n");
 }
 
@@ -81,7 +88,7 @@ export function buildRestoreSql(localExport) {
     .join("\n")
     .trim();
 
-  return `${buildBackupClearSql()}\n${dataSql}\n`;
+  return `${buildBackupClearSql()}\n${dataSql}\nPRAGMA defer_foreign_keys = OFF;\nPRAGMA foreign_keys = ON;\n`;
 }
 
 function configPath(name, fallback) {
@@ -151,26 +158,31 @@ export async function backupLocalD1({ confirm = false } = {}) {
     ]);
 
     console.log("[backup] Exporting local D1 data.");
-    await runWrangler([
-      "d1",
-      "export",
-      localDatabase,
-      "--local",
-      "--no-schema",
-      "--output",
-      localExportPath,
-      "--skip-confirmation",
-      "--config",
-      localConfig,
-    ]);
-
-    const localExport = await readFile(localExportPath, "utf8");
-    if (!localExport.trim()) {
+    await execFileAsync(
+      process.execPath,
+      [
+        join(repositoryDirectory, "scripts/export-local-d1.mjs"),
+        localConfig,
+        localDatabase,
+        localExportPath,
+      ],
+      { cwd: repositoryDirectory, env: process.env, timeout: 120_000 },
+    );
+    if ((await stat(localExportPath)).size === 0) {
       throw new Error(
         "The local D1 export was empty; cloud backup was not changed.",
       );
     }
-    await writeFile(restorePath, buildRestoreSql(localExport), "utf8");
+    // Stream the snapshot; do not retain another copy of the database in the watcher.
+    await writeFile(restorePath, `${buildBackupClearSql()}\n`, { mode: 0o600 });
+    await pipeline(
+      createReadStream(localExportPath),
+      createWriteStream(restorePath, { flags: "a" }),
+    );
+    await appendFile(
+      restorePath,
+      "PRAGMA defer_foreign_keys = OFF;\nPRAGMA foreign_keys = ON;\n",
+    );
 
     console.log("[backup] Applying migrations to the cloud backup database.");
     await runWrangler([

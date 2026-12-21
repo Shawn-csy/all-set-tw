@@ -15,6 +15,10 @@ services:
       CI: "true"
       # Bound each workerd isolate heap so low-JS/native-heavy traffic triggers GC.
       MINIFLARE_WORKERD_V8_FLAGS: "--max-old-space-size=128 --optimize-for-size"
+      # Limit glibc arenas and release large native allocations promptly.
+      MALLOC_ARENA_MAX: "2"
+      MALLOC_TRIM_THRESHOLD_: "131072"
+      MALLOC_MMAP_THRESHOLD_: "131072"
       X_BROWSER_HEADFUL: "false"
       WRANGLER_CONFIG: wrangler.production.local.toml
       WORKER_RUNTIME_HOST: 0.0.0.0
@@ -25,7 +29,9 @@ services:
       LOCAL_CRON_INTERVAL_MINUTES: 10
       XDG_CONFIG_HOME: /workspace/.wrangler-config
       SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
+      FINANCE_SNAPSHOT_DIR: /var/backups/finance
     volumes:
+      - ${FINANCE_PRODUCTION_ROOT:?Set FINANCE_PRODUCTION_ROOT}/backups:/var/backups/finance
       - ${FINANCE_PRODUCTION_ROOT:?Set FINANCE_PRODUCTION_ROOT}/state:/workspace/apps/worker/.wrangler
       - ${FINANCE_PRODUCTION_ROOT:?Set FINANCE_PRODUCTION_ROOT}/wrangler-config:/workspace/.wrangler-config
       - ${FINANCE_PRODUCTION_ROOT:?Set FINANCE_PRODUCTION_ROOT}/vars/.dev.vars:/workspace/apps/worker/.dev.vars.base:ro

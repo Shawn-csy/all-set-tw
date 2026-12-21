@@ -74,7 +74,7 @@ function composeArgs(command, ...extra) {
 
 function stopProduction() {
   console.log("[restore] Stopping local production before replacing D1.");
-  execFileSync("docker", composeArgs("stop", "worker", "d1-sync"), {
+  execFileSync("docker", composeArgs("stop", "worker"), {
     cwd: productionRoot,
     stdio: "inherit",
   });
@@ -82,12 +82,8 @@ function stopProduction() {
 
 function startProduction() {
   console.log("[restore] Starting local production after D1 restore.");
-  execFileSync(
-    "docker",
-    composeArgs("up", "-d", "--no-recreate", "worker", "d1-sync"),
-    {
-      cwd: productionRoot,
-      stdio: "inherit",
-    },
-  );
+  execFileSync("docker", composeArgs("up", "-d", "--no-recreate", "worker"), {
+    cwd: productionRoot,
+    stdio: "inherit",
+  });
 }
