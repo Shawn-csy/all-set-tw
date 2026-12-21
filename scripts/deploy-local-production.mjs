@@ -1,3 +1,4 @@
+import { retainImages } from "./retain-production-images.mjs";
 import {
   chmod,
   copyFile,
@@ -124,6 +125,11 @@ await waitForHealthy("finance-d1-sync");
 await run("node", [
   path.join(projectRoot, "scripts/check-local-production-runtime.mjs"),
 ]);
+try {
+  retainImages(true);
+} catch (error) {
+  console.warn("Skipped image cleanup:", error.message);
+}
 console.log(
   "Local production is healthy: finance on 127.0.0.1:8787; D1 backup is fresh.",
 );

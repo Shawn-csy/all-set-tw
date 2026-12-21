@@ -200,3 +200,7 @@ XDG_CONFIG_HOME=.wrangler-config node scripts/deploy-with-vapid.mjs \
 執行前請再次確認 `database_id`、Worker 名稱與所有 bindings 都指向預期環境。資料庫 migration 會修改遠端 schema，不要使用未確認的正式資料庫進行測試。
 
 若既有 D1 已儲存連接器設定，部署時也必須提供原本相同的 `CONFIG_ENCRYPTION_KEY`；新的隨機金鑰無法解密既有資料。
+
+## 本機正式映像保留
+
+正式容器通過健康與執行環境檢查後，保留使用中的映像、最近三個不同的舊版本和所有人工命名的回滾標籤。僅清理本專案自動產生的時間戳或 12 碼提交標籤。執行 `node scripts/retain-production-images.mjs` 可預覽清單。資料卷與 D1 備份不受影響。
