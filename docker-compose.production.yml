@@ -19,6 +19,7 @@ services:
       WRANGLER_CONFIG: wrangler.production.local.toml
       WORKER_RUNTIME_HOST: 0.0.0.0
       WORKER_RUNTIME_PORT: 8787
+      WORKER_READINESS_FILE: /tmp/finance-readiness
       WORKER_STATE_PATH: /workspace/apps/worker/.wrangler/state/v3
       WORKER_TMP_PATH: /workspace/apps/worker/.wrangler/tmp
       LOCAL_CRON_INTERVAL_MINUTES: 10
@@ -36,8 +37,9 @@ services:
         - node
         - -e
         - >-
-          fetch('http://127.0.0.1:8787/api/ready').then((response) => {
-          if (!response.ok) process.exit(1); }).catch(() => process.exit(1))
+          const marker = require('node:fs').statSync(process.env.WORKER_READINESS_FILE,
+          {throwIfNoEntry: false});
+          if (!marker || Date.now() - marker.mtimeMs > 45000) process.exit(1);
       interval: 15s
       timeout: 5s
       retries: 10

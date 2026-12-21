@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import path from "node:path";
@@ -154,18 +154,86 @@ const scheduleTimer = setInterval(() => {
 }, cronMinutes * 60_000);
 
 let stopping = false;
-async function stop(signal) {
+let pressureSamples = 0;
+let consecutiveFailures = 0;
+let watchdogTimer;
+const readinessFile = process.env.WORKER_READINESS_FILE;
+const memoryLimit = await readCgroupFile("memory.max");
+
+async function checkRuntime() {
+  if (stopping) return;
+  const [usage, stats] =
+    memoryLimit > 0
+      ? await Promise.all([
+          readCgroupFile("memory.current"),
+          readCgroupFile("memory.stat"),
+        ])
+      : [];
+  const inactiveFile = Number(stats?.match(/^inactive_file (\d+)$/m)?.[1]);
+  const workingSet = Number(usage) - inactiveFile;
+  pressureSamples =
+    workingSet >= Number(memoryLimit) * 0.75 ? pressureSamples + 1 : 0;
+  if (pressureSamples >= 3) {
+    const mib = Math.round(workingSet / 1024 ** 2);
+    return stop(`memory pressure (${mib} MiB, 75% of the container limit)`, 1);
+  }
+
+  try {
+    const probeHost =
+      host === "0.0.0.0" ? "127.0.0.1" : host === "::" ? "[::1]" : host;
+    const result = await fetch(`http://${probeHost}:${port}/api/ready`, {
+      signal: AbortSignal.timeout(5_000),
+    });
+    await result.arrayBuffer();
+    if (!result.ok) throw new Error(`HTTP ${result.status}`);
+    if (stopping) return;
+    if (readinessFile) await writeFile(readinessFile, "");
+    consecutiveFailures = 0;
+  } catch (error) {
+    if (stopping) return;
+    if (readinessFile) await rm(readinessFile, { force: true });
+    consecutiveFailures += 1;
+    console.warn(
+      `[runtime] readiness check failed (${consecutiveFailures}/3): ${error.message}`,
+    );
+    if (consecutiveFailures >= 3) return stop("repeated readiness failures", 1);
+  }
+  if (!stopping) watchdogTimer = setTimeout(checkRuntime, 30_000);
+}
+
+async function readCgroupFile(name) {
+  try {
+    return (await readFile(`/sys/fs/cgroup/${name}`, "utf8")).trim();
+  } catch (error) {
+    if (error.code !== "ENOENT") {
+      console.warn(`[runtime] could not read cgroup ${name}: ${error.code}`);
+    }
+    return undefined;
+  }
+}
+
+async function stop(reason, exitCode = 0) {
   if (stopping) return;
   stopping = true;
   clearInterval(scheduleTimer);
-  await Promise.allSettled([miniflare.dispose()]);
-  await new Promise((resolve) => relay.close(resolve));
-  console.log(`[runtime] stopped after ${signal}`);
-  process.exit(0);
+  clearTimeout(watchdogTimer);
+  console.log(`[runtime] shutting down: ${reason}`);
+  const deadline = setTimeout(() => {
+    console.error("[runtime] shutdown timed out");
+    process.exit(exitCode || 1);
+  }, 8_000);
+  await Promise.allSettled([
+    readinessFile ? rm(readinessFile, { force: true }) : undefined,
+    miniflare.dispose(),
+    new Promise((resolve) => relay.close(resolve)),
+  ]);
+  clearTimeout(deadline);
+  process.exit(exitCode);
 }
 
 process.once("SIGINT", () => void stop("SIGINT"));
 process.once("SIGTERM", () => void stop("SIGTERM"));
+void checkRuntime();
 await new Promise(() => {});
 
 async function readRequest(request, limit) {
