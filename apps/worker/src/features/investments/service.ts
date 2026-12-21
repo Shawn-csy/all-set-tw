@@ -3,6 +3,7 @@ import {
   type MarketDataFetcher,
 } from "@taiwan-fin-hub/connectors";
 import {
+  listDailyUnrealized,
   listInvestmentTransactions,
   listInvestmentTransactionsInRange,
   listInvestmentTransactionsThrough,
@@ -16,6 +17,16 @@ import {
 } from "./repository";
 import type { MonthDateRange } from "../../platform/month-range";
 import { getManualInvestmentHoldings } from "../manual-assets/service";
+
+export async function getDailyUnrealized(db: D1Database) {
+  return (await listDailyUnrealized(db)).map((row) => ({
+    ...row,
+    profitLoss:
+      row.marketValue == null || row.costBasis == null
+        ? null
+        : row.marketValue - row.costBasis,
+  }));
+}
 
 export async function getInvestmentPage(
   db: D1Database,

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createTestD1 } from "../../../../../packages/db/testing/d1";
 import * as repository from "../../../src/features/investments/repository";
 
+import { getDailyUnrealized } from "../../../src/features/investments/service";
 const now = "2026-09-12T00:00:00.000Z";
 
 describe("investment repository", () => {
@@ -23,6 +24,63 @@ describe("investment repository", () => {
     ]);
   });
 
+  it("uses each snapshot quantity, separates funds, and refuses partial costs", async () => {
+    const db = harness.binding;
+    for (const [id, assetType, date] of [
+      ["a", "stock", "2026-09-01"],
+      ["b", "stock", "2026-09-02"],
+      ["c", "fund", "2026-09-02"],
+      ["d", "etf", "2026-09-02"],
+    ] as const) {
+      await position({
+        id,
+        assetType,
+        asOfDate: date,
+        sourceId: `${assetType}:${date}`,
+        name: id,
+      });
+    }
+    await db
+      .prepare("UPDATE investment_positions SET quantity=2,market_value=300")
+      .run();
+    await db
+      .prepare("UPDATE investment_positions SET quantity=1 WHERE id='a'")
+      .run();
+    for (const holdingKey of ["stock", "fund"])
+      await repository.upsertInvestmentPositionCost(db, {
+        connectorId: "tdcc",
+        holdingKey,
+        costPerShare: 200,
+        currency: "TWD",
+      });
+    expect(await getDailyUnrealized(db)).toEqual([
+      {
+        date: "2026-09-01",
+        category: "stock",
+        marketValue: 300,
+        costBasis: 200,
+        profitLoss: 100,
+      },
+      {
+        date: "2026-09-02",
+        category: "fund",
+        marketValue: 300,
+        costBasis: 400,
+        profitLoss: -100,
+      },
+      {
+        date: "2026-09-02",
+        category: "stock",
+        marketValue: 600,
+        costBasis: null,
+        profitLoss: null,
+      },
+    ]);
+    await db
+      .prepare("UPDATE investment_positions SET market_value=NULL WHERE id='a'")
+      .run();
+    expect((await getDailyUnrealized(db))[0]?.profitLoss).toBeNull();
+  });
   async function position(input: {
     id: string;
     connectorId?: string;

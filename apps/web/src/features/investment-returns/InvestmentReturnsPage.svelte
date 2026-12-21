@@ -5,6 +5,7 @@
     createQuery,
     useQueryClient,
   } from "@tanstack/svelte-query";
+  import DailyUnrealized from "./components/DailyUnrealized.svelte";
   import EmptyState from "@/shared/ui/EmptyState.svelte";
   import Input from "@/shared/ui/Input.svelte";
   import TabsList from "@/shared/ui/TabsList.svelte";
@@ -171,7 +172,7 @@
       toTwd,
     ),
   );
-  type TrendMetric = "rate" | "value";
+  type TrendMetric = "rate" | "value" | "daily";
   let trendMetric = $state<TrendMetric>("rate");
   const monthlyPerformance = $derived(
     buildMonthlyInvestmentPerformance(
@@ -524,7 +525,11 @@
           </div>
         </div>
         <div class="flex flex-wrap items-center justify-end gap-2">
-          <div class="flex gap-1" role="group" aria-label="趨勢圖指標">
+          <div
+            class="flex flex-wrap gap-1"
+            role="group"
+            aria-label="趨勢圖指標"
+          >
             <button
               type="button"
               class={`min-h-9 rounded-lg px-3 text-caption font-semibold ${trendMetric === "rate" ? "bg-steel text-white" : "bg-ink/[0.05] text-ink"}`}
@@ -537,9 +542,17 @@
               aria-pressed={trendMetric === "value"}
               onclick={() => (trendMetric = "value")}>投資市值</button
             >
+            <button
+              type="button"
+              class={`min-h-9 rounded-lg px-3 text-caption font-semibold ${trendMetric === "daily" ? "bg-steel text-white" : "bg-ink/[0.05] text-ink"}`}
+              aria-pressed={trendMetric === "daily"}
+              onclick={() => (trendMetric = "daily")}>每日未實現損益</button
+            >
           </div>
         </div>
-        {#if visibleMonthlyPerformance.length < 2}
+        {#if trendMetric === "daily"}
+          <DailyUnrealized {api} range={selectedTradeRange} />
+        {:else if visibleMonthlyPerformance.length < 2}
           <p class="py-8 text-center text-sm text-subtle">
             這個期間的歷史持倉快照不足，至少需要兩個月份才能計算月變動。
           </p>

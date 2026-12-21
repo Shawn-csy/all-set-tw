@@ -86,6 +86,50 @@ export type InvestmentPositionRow = {
   costPerShare: number | null;
 };
 
+// Each category is captured independently. Never mix a stale fund valuation
+// with a fresh stock snapshot, or treat a missing cost as a zero-cost lot.
+export async function listDailyUnrealized(db: D1Database) {
+  const p = investmentPositions,
+    c = investmentPositionCostOverrides;
+  const category = sql<
+    "stock" | "fund"
+  >`CASE WHEN ${p.assetType}='fund' THEN 'fund' ELSE 'stock' END`;
+  return createDrizzle(db)
+    .select({
+      date: p.asOfDate,
+      category,
+      marketValue: sql<
+        number | null
+      >`CASE WHEN COUNT(${p.marketValue})=COUNT(*) THEN SUM(${p.marketValue}) END`,
+      costBasis: sql<
+        number | null
+      >`CASE WHEN COUNT(*)=SUM(CASE WHEN ${p.quantity} >= 0 AND ${c.costPerShare} > 0 THEN 1 ELSE 0 END) THEN ROUND(SUM(${p.quantity} * ${c.costPerShare})) END`,
+    })
+    .from(p)
+    .leftJoin(
+      c,
+      and(
+        eq(c.connectorId, p.connectorId),
+        eq(c.currency, p.currency),
+        eq(
+          c.holdingKey,
+          sql`substr(${p.sourceId},1,length(${p.sourceId})-length(${p.asOfDate})-1)`,
+        ),
+        sql`substr(${p.sourceId},-length(${p.asOfDate})-1) = ':' || ${p.asOfDate}`,
+      ),
+    )
+    .where(
+      and(
+        eq(p.connectorId, "tdcc"),
+        eq(p.currency, "TWD"),
+        sql`${p.assetType} IN ('stock','etf','fund')`,
+      ),
+    )
+    .groupBy(p.asOfDate, category)
+    .orderBy(asc(p.asOfDate), asc(category))
+    .all();
+}
+
 export async function listLatestInvestmentPositions(
   db: D1Database,
   limit: number,

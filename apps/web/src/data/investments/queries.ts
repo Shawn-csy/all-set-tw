@@ -39,3 +39,17 @@ export const investmentTransactionsQuery = (
         : "/api/investment-transactions",
     ),
 });
+
+export interface UnrealizedDay {
+  date: string;
+  category: "stock" | "fund";
+  marketValue: number | null;
+  costBasis: number | null;
+  profitLoss: number | null;
+}
+export const dailyUnrealizedQuery = (getApi: ApiProvider) =>
+  queryOptions({
+    queryKey: [...queryKeys.investments, "daily-unrealized"] as const,
+    queryFn: () =>
+      getApi().get<UnrealizedDay[]>("/api/investments/daily-unrealized"),
+  });

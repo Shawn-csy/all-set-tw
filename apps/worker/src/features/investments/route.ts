@@ -20,6 +20,7 @@ import {
   removeManualAsset,
 } from "../manual-assets/service";
 import {
+  getDailyUnrealized,
   getInvestmentPage,
   getInvestmentTransactionPage,
   getInvestmentTransactionsRange,
@@ -70,6 +71,9 @@ export const investmentRoutes = honoFactory.createApp();
 registerInvestmentRoutes(investmentRoutes);
 
 function registerInvestmentRoutes(api: Hono<AppBindings>) {
+  api.get("/investments/daily-unrealized", async (c) =>
+    c.json(await getDailyUnrealized(c.env.DB)),
+  );
   api.post(
     "/investments/manual",
     zValidator(
