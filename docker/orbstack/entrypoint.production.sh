@@ -6,6 +6,10 @@ base_vars=/workspace/apps/worker/.dev.vars.base
 runtime_vars=/workspace/apps/worker/.dev.vars
 wrangler_config=${WRANGLER_CONFIG:-wrangler.production.local.toml}
 
+if [ -n "${WORKER_READINESS_FILE:-}" ]; then
+  rm -f -- "$WORKER_READINESS_FILE"
+fi
+
 if [ ! -r "$base_vars" ]; then
   echo "Missing production vars file: $base_vars" >&2
   exit 1
@@ -34,7 +38,7 @@ export WORKER_STATE_PATH="${WORKER_STATE_PATH:-/workspace/apps/worker/.wrangler/
 export WORKER_TMP_PATH="${WORKER_TMP_PATH:-/workspace/apps/worker/.wrangler/tmp}"
 
 /workspace/node_modules/.bin/wrangler d1 migrations apply DB --local \
-  --persist-to "/workspace/apps/worker/.wrangler" \
+  --persist-to "$(dirname "$WORKER_STATE_PATH")" \
   --config "$WORKER_RUNTIME_CONFIG"
 
 exec node /workspace/scripts/local-production-runtime.mjs

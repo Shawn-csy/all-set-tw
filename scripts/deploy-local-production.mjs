@@ -1,4 +1,5 @@
 import { retainImages } from "./retain-production-images.mjs";
+import { syncWranglerAuth } from "./sync-wrangler-auth.mjs";
 import {
   chmod,
   copyFile,
@@ -39,6 +40,11 @@ const imageTag = sanitizeTag(
     `local-${Date.now()}`,
 );
 const image = `finance-worker-production:${imageTag}`;
+const platform = execFileSync(
+  "docker",
+  ["version", "--format", "{{.Server.Os}}/{{.Server.Arch}}"],
+  { encoding: "utf8" },
+).trim();
 const releaseMetadataPath = path.join(productionRoot, "release.json");
 const sourceState = readSourceState();
 
@@ -56,21 +62,69 @@ if (sourceState.dirty) {
   );
 }
 
+if (
+  execFileSync(
+    "docker",
+    ["ps", "-a", "--filter", "name=^/finance-d1-sync$", "-q"],
+    { encoding: "utf8" },
+  ).trim()
+) {
+  throw new Error(
+    "Review and retire the legacy finance-d1-sync backup service before switching to local backups.",
+  );
+}
+console.log(`Building ${image}...`);
+await run("docker", [
+  "build",
+  "--provenance=false",
+  "--label",
+  `org.opencontainers.image.revision=${sourceState.commit}`,
+  "--platform",
+  platform,
+  "-f",
+  path.join(projectRoot, "docker/orbstack/worker.production.Dockerfile"),
+  "-t",
+  image,
+  ".",
+]);
 await prepareProductionRoot();
 await ensureWranglerAuth();
 await ensureProductionVars();
 await writeConfigKey();
-await ensureCloudBackupConfig();
 await copyFile(
   path.join(projectRoot, "docker-compose.production.yml"),
   productionCompose,
 );
 await writeFile(
   productionEnv,
-  `FINANCE_PRODUCTION_ROOT=${productionRoot}\nFINANCE_PRODUCTION_TAG=${imageTag}\n`,
+  `FINANCE_PRODUCTION_ROOT=${productionRoot}\nFINANCE_PRODUCTION_TAG=${imageTag}\nFINANCE_PRODUCTION_PLATFORM=${platform}\n`,
   { encoding: "utf8", mode: 0o600 },
 );
 await chmod(productionEnv, 0o600);
+console.log(`Deploying local production from ${productionRoot}...`);
+await run(
+  "docker",
+  [
+    "compose",
+    "--project-name",
+    "finance-production",
+    "--env-file",
+    productionEnv,
+    "-f",
+    productionCompose,
+    "up",
+    "-d",
+    "--no-build",
+    "--force-recreate",
+    "worker",
+  ],
+  { cwd: productionRoot },
+);
+
+await waitForHealthy("finance");
+await run("node", [
+  path.join(projectRoot, "scripts/check-local-production-runtime.mjs"),
+]);
 await writeFile(
   releaseMetadataPath,
   `${JSON.stringify(
@@ -87,51 +141,15 @@ await writeFile(
 );
 await chmod(releaseMetadataPath, 0o600);
 
-console.log(`Building ${image}...`);
-await run("docker", [
-  "build",
-  "--provenance=false",
-  "--platform",
-  "linux/amd64",
-  "-f",
-  path.join(projectRoot, "docker/orbstack/worker.production.Dockerfile"),
-  "-t",
-  image,
-  ".",
-]);
 await run("docker", ["tag", image, "finance-worker-production:latest"]);
 
-console.log(`Deploying local production from ${productionRoot}...`);
-await run(
-  "docker",
-  [
-    "compose",
-    "--project-name",
-    "finance-production",
-    "--env-file",
-    productionEnv,
-    "-f",
-    productionCompose,
-    "up",
-    "-d",
-    "--no-build",
-    "--force-recreate",
-  ],
-  { cwd: productionRoot },
-);
-
-await waitForHealthy("finance");
-await waitForHealthy("finance-d1-sync");
-await run("node", [
-  path.join(projectRoot, "scripts/check-local-production-runtime.mjs"),
-]);
 try {
   retainImages(true);
 } catch (error) {
   console.warn("Skipped image cleanup:", error.message);
 }
 console.log(
-  "Local production is healthy: finance on 127.0.0.1:8787; D1 backup is fresh.",
+  "Local production is healthy: finance on 127.0.0.1:8787; local D1 only (automatic cloud backup disabled).",
 );
 
 async function prepareProductionRoot() {
@@ -188,16 +206,7 @@ async function ensureWranglerAuth() {
     "config",
     "default.toml",
   );
-  try {
-    await stat(source);
-  } catch (error) {
-    if (error?.code === "ENOENT") return;
-    throw error;
-  }
-
-  await mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
-  await copyFile(source, target);
-  await chmod(target, 0o600);
+  await syncWranglerAuth(source, target);
 }
 
 async function writeConfigKey() {
@@ -213,23 +222,6 @@ async function writeConfigKey() {
     mode: 0o600,
   });
   await chmod(configKeyPath, 0o600);
-}
-
-async function ensureCloudBackupConfig() {
-  const source = path.join(projectRoot, "wrangler.private.toml");
-  const target = path.join(productionRoot, "wrangler.private.toml");
-  try {
-    await stat(source);
-  } catch (error) {
-    if (error?.code === "ENOENT") {
-      throw new Error(
-        `Missing private Wrangler config: ${source}. Create it with the Cloudflare D1 database_id before deploying local production.`,
-      );
-    }
-    throw error;
-  }
-  await copyFile(source, target);
-  await chmod(target, 0o600);
 }
 
 function loadKeychainConfigKey() {
