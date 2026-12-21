@@ -245,3 +245,7 @@ npm run dev
 ## License
 
 本專案採用 [MIT License](LICENSE)，並保留原專案的著作權與授權聲明。
+
+## 本機正式映像保留
+
+正式容器通過健康與執行環境檢查後，保留使用中的映像、最近三個不同的舊版本和所有人工命名的回滾標籤。僅清理本專案自動產生的時間戳或 12 碼提交標籤。執行 `node scripts/retain-production-images.mjs` 可預覽清單。資料卷與 D1 備份不受影響。
