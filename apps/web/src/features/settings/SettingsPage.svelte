@@ -1,5 +1,6 @@
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
+  import JsonPreview from "./JsonPreview.svelte";
   import type { ApiClient } from "@/shared/api/client";
   import type { MobileSettingsView, View } from "@/app/types";
   import { exchangeRatesQuery } from "@/data/assets/queries";
@@ -488,6 +489,10 @@
           <p class="mt-3 text-sm font-semibold text-coral" role="alert">
             {exportRangeError}
           </p>
+        {:else}
+          {#key financialContextHref}
+            <JsonPreview {api} href={financialContextHref} />
+          {/key}
         {/if}
       </section>
     </div>

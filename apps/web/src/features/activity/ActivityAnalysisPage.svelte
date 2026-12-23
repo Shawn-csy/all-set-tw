@@ -673,7 +673,7 @@
             <h4 class="text-sm font-semibold">一般支出</h4>
             <span class="text-xs text-subtle">以基本薪資估算</span>
           </div>
-          <div class="overflow-x-auto">
+          <div class="hidden overflow-x-auto md:block">
             <table class="w-full min-w-[35rem] text-left text-sm">
               <thead class="border-b border-ink/10 text-xs text-subtle">
                 <tr>
@@ -724,6 +724,59 @@
                 {/each}
               </tbody>
             </table>
+          </div>
+          <div class="divide-y divide-ink/5 md:hidden">
+            {#each monthsDescending as month (month.month)}
+              {@const generalSurplus =
+                month.salaryBaseAmount > 0
+                  ? month.salaryBaseAmount - month.totalAmount
+                  : null}
+              <div class="grid gap-2 px-3 py-3">
+                <div class="flex items-start justify-between gap-3">
+                  <p class="font-medium">{monthLabel(month.month)}</p>
+                  <p class="text-right text-sm tabular-nums">
+                    <span class="block text-caption text-subtle">薪資基準</span>
+                    {month.salaryBaseAmount > 0
+                      ? formatCurrency(month.salaryBaseAmount)
+                      : "—"}
+                  </p>
+                </div>
+                <dl class="grid grid-cols-2 gap-2 text-caption">
+                  <div class="rounded-md bg-ink/[0.025] px-2 py-1.5">
+                    <dt class="text-subtle">固定支出</dt>
+                    <dd class="mt-0.5 tabular-nums">
+                      {formatCurrency(month.fixedAmount)}
+                    </dd>
+                  </div>
+                  <div class="rounded-md bg-ink/[0.025] px-2 py-1.5">
+                    <dt class="text-subtle">額外支出</dt>
+                    <dd class="mt-0.5 tabular-nums text-coral">
+                      {formatCurrency(month.extraAmount)}
+                    </dd>
+                  </div>
+                  <div class="rounded-md bg-ink/[0.025] px-2 py-1.5">
+                    <dt class="text-subtle">一般支出</dt>
+                    <dd class="mt-0.5 tabular-nums">
+                      {formatCurrency(month.totalAmount)}
+                    </dd>
+                  </div>
+                  <div class="rounded-md bg-ink/[0.025] px-2 py-1.5">
+                    <dt class="text-subtle">餘額</dt>
+                    <dd
+                      class={`mt-0.5 font-medium tabular-nums ${generalSurplus != null && generalSurplus < 0 ? "text-coral" : "text-moss"}`}
+                    >
+                      {#if generalSurplus == null}
+                        —
+                      {:else if generalSurplus < 0}
+                        超支 {formatCurrency(Math.abs(generalSurplus))}
+                      {:else}
+                        餘額 {formatCurrency(generalSurplus)}
+                      {/if}
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+            {/each}
           </div>
         </div>
 
@@ -786,7 +839,7 @@
               <p class="mt-0.5 text-[11px] text-subtle">以目前持倉市值估算</p>
             </div>
           </div>
-          <div class="overflow-x-auto">
+          <div class="hidden overflow-x-auto md:block">
             <table class="w-full min-w-[42rem] text-left text-sm">
               <thead class="border-b border-ink/10 text-xs text-subtle">
                 <tr>
@@ -827,6 +880,43 @@
                 {/each}
               </tbody>
             </table>
+          </div>
+          <div class="divide-y divide-ink/5 md:hidden">
+            {#each monthsDescending as month (month.month)}
+              <div class="grid gap-2 px-3 py-3">
+                <div class="flex items-start justify-between gap-3">
+                  <p class="font-medium">{monthLabel(month.month)}</p>
+                  <p
+                    class={`text-right font-semibold tabular-nums ${month.netInvestmentAmount > 0 ? "text-coral" : "text-moss"}`}
+                  >
+                    <span class="block text-caption font-normal text-subtle"
+                      >淨投資現金流</span
+                    >
+                    {formatCurrency(month.netInvestmentAmount)}
+                  </p>
+                </div>
+                <dl class="grid grid-cols-2 gap-2 text-caption">
+                  <div class="rounded-md bg-ink/[0.025] px-2 py-1.5">
+                    <dt class="text-subtle">定期定額</dt>
+                    <dd class="mt-0.5 tabular-nums">
+                      {formatCurrency(month.recurringInvestmentAmount)}
+                    </dd>
+                  </div>
+                  <div class="rounded-md bg-ink/[0.025] px-2 py-1.5">
+                    <dt class="text-subtle">額外投資支出</dt>
+                    <dd class="mt-0.5 tabular-nums text-coral">
+                      {formatCurrency(month.extraInvestmentAmount)}
+                    </dd>
+                  </div>
+                  <div class="rounded-md bg-ink/[0.025] px-2 py-1.5">
+                    <dt class="text-subtle">贖回／投資收入</dt>
+                    <dd class="mt-0.5 tabular-nums text-moss">
+                      {formatCurrency(month.investmentIncomeAmount)}
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+            {/each}
           </div>
         </div>
       </div>

@@ -393,7 +393,9 @@
           {/if}
         </div>
       {/if}
-      <div class="mt-4 overflow-x-auto rounded-xl border border-ink/8">
+      <div
+        class="mt-4 hidden overflow-x-auto rounded-xl border border-ink/8 lg:block"
+      >
         <table class="w-full min-w-[56rem] text-left text-sm">
           <thead
             class="border-b border-ink/8 bg-ink/[0.025] text-caption text-subtle"
@@ -468,6 +470,95 @@
             </tr>
           </tfoot>
         </table>
+      </div>
+      <div class="mt-4 grid gap-3 rounded-xl border border-ink/8 p-3 lg:hidden">
+        <div class="border-b border-ink/8 pb-3">
+          <p class="text-caption text-subtle">{returnRangeLabel()}</p>
+          <p class="mt-1 font-semibold">投資總覽</p>
+        </div>
+        <dl class="grid grid-cols-2 gap-2 text-sm">
+          <div class="rounded-lg bg-ink/[0.025] px-3 py-2">
+            <dt class="text-caption text-subtle">期間報酬率</dt>
+            <dd
+              class={`mt-1 font-semibold tabular-nums ${periodPerformance.returnRate == null || periodPerformance.returnRate >= 0 ? "text-moss" : "text-coral"}`}
+            >
+              {periodPerformance.returnRate == null
+                ? "—"
+                : `${periodPerformance.returnRate >= 0 ? "+" : ""}${periodPerformance.returnRate.toFixed(2)}%`}
+            </dd>
+          </div>
+          <div class="rounded-lg bg-ink/[0.025] px-3 py-2">
+            <dt class="text-caption text-subtle">年化報酬率</dt>
+            <dd
+              class={`mt-1 font-semibold tabular-nums ${periodPerformance.annualizedReturnRate == null || periodPerformance.annualizedReturnRate >= 0 ? "text-moss" : "text-coral"}`}
+            >
+              {periodPerformance.annualizedReturnRate == null
+                ? "—"
+                : `${periodPerformance.annualizedReturnRate >= 0 ? "+" : ""}${periodPerformance.annualizedReturnRate.toFixed(2)}%`}
+            </dd>
+          </div>
+          <div class="rounded-lg bg-ink/[0.025] px-3 py-2">
+            <dt class="text-caption text-subtle">持倉累積</dt>
+            <dd
+              class={`mt-1 font-semibold tabular-nums ${summary.overallReturnRate == null || summary.overallReturn >= 0 ? "text-moss" : "text-coral"}`}
+            >
+              {summary.overallReturnRate == null
+                ? "—"
+                : `${summary.overallReturnRate >= 0 ? "+" : ""}${summary.overallReturnRate.toFixed(2)}%`}
+            </dd>
+          </div>
+          <div class="rounded-lg bg-ink/[0.025] px-3 py-2">
+            <dt class="text-caption text-subtle">目前市值</dt>
+            <dd class="mt-1 font-semibold tabular-nums">
+              {formatCurrency(summary.currentValue)}
+            </dd>
+          </div>
+          <div class="rounded-lg bg-ink/[0.025] px-3 py-2">
+            <dt class="text-caption text-subtle">未實現損益</dt>
+            <dd
+              class={`mt-1 font-semibold tabular-nums ${summary.unrealizedReturn >= 0 ? "text-moss" : "text-coral"}`}
+            >
+              {summary.unrealizedReturn >= 0 ? "+" : "−"}{formatCurrency(
+                Math.abs(summary.unrealizedReturn),
+              )}
+            </dd>
+          </div>
+          <div class="rounded-lg bg-ink/[0.025] px-3 py-2">
+            <dt class="text-caption text-subtle">交易筆數</dt>
+            <dd class="mt-1 font-semibold tabular-nums">
+              {summary.transactionCount}
+            </dd>
+          </div>
+        </dl>
+        <div class="border-t border-ink/8 pt-3">
+          <p class="text-caption text-subtle">現金流</p>
+          <dl class="mt-2 grid gap-2 text-sm sm:grid-cols-3">
+            <div>
+              <dt class="text-caption text-subtle">投入</dt>
+              <dd class="mt-0.5 tabular-nums">
+                {summary.investedAmount > 0
+                  ? formatCurrency(summary.investedAmount)
+                  : "—"}
+              </dd>
+            </div>
+            <div>
+              <dt class="text-caption text-subtle">收回</dt>
+              <dd class="mt-0.5 tabular-nums">
+                {summary.returnedAmount > 0
+                  ? `+${formatCurrency(summary.returnedAmount)}`
+                  : "—"}
+              </dd>
+            </div>
+            <div>
+              <dt class="text-caption text-subtle">收益</dt>
+              <dd class="mt-0.5 tabular-nums">
+                {summary.incomeAmount > 0
+                  ? `+${formatCurrency(summary.incomeAmount)}`
+                  : "—"}
+              </dd>
+            </div>
+          </dl>
+        </div>
       </div>
     </section>
 
@@ -602,7 +693,7 @@
               {/each}
             </svg>
             <div
-              class="hidden overflow-x-auto rounded-lg border border-ink/8 md:block"
+              class="hidden overflow-x-auto rounded-lg border border-ink/8 lg:block"
             >
               <table class="w-full min-w-[42rem] text-left text-sm">
                 <thead
@@ -657,7 +748,7 @@
               </table>
             </div>
             <div
-              class="divide-y divide-ink/8 rounded-lg border border-ink/8 md:hidden"
+              class="divide-y divide-ink/8 rounded-lg border border-ink/8 lg:hidden"
             >
               {#each visibleMonthlyPerformance
                 .slice()
